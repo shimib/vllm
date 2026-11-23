@@ -609,3 +609,13 @@ def test_render_fingerprint_leaves_out_a_model_default_parser():
     args.structured_outputs_config.reasoning_parser = "openai_gptoss"
 
     assert _configured_reasoning_parser(args) is None
+
+
+@pytest.mark.asyncio
+async def test_render_fingerprint_is_exported_as_a_metric_label(client):
+    """Routers screen endpoints by this label without calling the server."""
+    own = (await client.get("/inference/v1/render_fingerprint")).json()
+    metrics = (await client.get("/metrics")).text
+
+    label = f'render_fingerprint="{own["render_fingerprint"]}"'
+    assert f"vllm:render_fingerprint_info{{{label}}} 1.0" in metrics
