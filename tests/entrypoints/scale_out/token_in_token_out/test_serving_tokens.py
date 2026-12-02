@@ -119,6 +119,10 @@ async def test_worker_serves_its_render_fingerprint(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    envs.VLLM_USE_RUST_FRONTEND,
+    reason="the render fingerprint check is not in the Rust frontend yet",
+)
 async def test_generate_checks_the_callers_render_fingerprint(client):
     """Token IDs from a renderer with other inputs are rejected before
     generation; a matching caller gets the worker's fingerprint back."""
@@ -147,6 +151,10 @@ async def test_generate_checks_the_callers_render_fingerprint(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    envs.VLLM_USE_RUST_FRONTEND,
+    reason="the render fingerprint check is not in the Rust frontend yet",
+)
 async def test_completions_checks_the_fingerprint_only_for_token_prompts(client):
     """A token-array prompt was rendered elsewhere, so it is checked like
     `/inference/v1/generate`. A text prompt is rendered here and is not."""

@@ -71,6 +71,24 @@ IDs. A text prompt is rendered by the worker itself and is not checked.
 | `--on-render-fingerprint-mismatch` | `reject` | `reject` returns `409` with the `received` and `expected` strings. `warn` accepts the request and counts it. |
 | `--require-render-fingerprint` | off | Returns `400` for a request without the header. By default such a request is not checked. With this flag the server computes its fingerprint without `--enable-scale-out`, and does not start if it has none. |
 
+The check runs on a worker that has a fingerprint: one started with
+`--enable-scale-out`, `--tokens-only` or `--require-render-fingerprint`.
+Another worker accepts the request, counts it as `unavailable` and logs it at
+most once a minute.
+
+A worker without a tokenizer (`--tokens-only`, `--skip-tokenizer-init`) has no
+renderer or tokenizer of its own to compare, so under both modes only the
+layout version and the digest are compared. The digest covers the render
+flags, so such a worker needs the flags of its render server:
+`--chat-template` (the file's text is hashed),
+`--chat-template-content-format`, `--default-chat-template-kwargs`,
+`--reasoning-parser`, `--reasoning-effort-map`,
+`--exclude-tools-when-tool-choice-none`, `--trust-request-chat-template`,
+`--tokenizer-mode`, `--config-format`, `--trust-remote-code`, `--hf-overrides`,
+the multimodal flags (`--mm-processor-kwargs`, `--media-io-kwargs`,
+`--language-model-only`, `--interleave-mm-strings`, `--video-pruning-rate`)
+and, for a multimodal model, `--max-model-len`.
+
 A header value that is not shaped as `rf<n>:<sha256 hex>:<renderer tag>`, or
 is longer than 256 characters, returns `400` under every flag setting. The
 worker logs the `received` and `expected` strings of a request it accepts under
@@ -78,9 +96,11 @@ worker logs the `received` and `expected` strings of a request it accepts under
 
 A change to a file or flag in the manifest is a mismatch until both sides have
 it. Use `--on-render-fingerprint-mismatch=warn` for that rollout window, or
-route by fingerprint. The
+route by fingerprint. The same applies when a frontend first starts to send
+its fingerprint: a render flag it has and the worker lacks, `--chat-template`
+for example, worked before and is a mismatch from then on. The
 `vllm:render_fingerprint_checks_total` counter reports `match`, `mismatch`,
-`absent` and `invalid` requests.
+`absent`, `invalid` and `unavailable` requests.
 
 A match means the two configurations agree. It does not authenticate the
 caller or the token IDs: the worker returns its fingerprint in a response

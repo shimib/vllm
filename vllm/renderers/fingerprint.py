@@ -208,10 +208,16 @@ def fingerprints_match(received: str, expected: str, mode: CompareMode) -> bool:
         expected: This server's fingerprint.
         mode: `full` compares the whole string. `inputs` compares the layout,
             the manifest digest and the `renderer=` key, ignoring the
-            implementation, its version and the tokenizer library.
+            implementation, its version and the tokenizer library. A server
+            with `renderer=none` renders nothing, so under both modes only
+            the layout and the digest are compared with it.
 
     """
+    received_parts, expected_parts = _split(received), _split(expected)
+    if received_parts is None or expected_parts is None:
+        return False
+    if expected_parts[2] == "none":
+        return received_parts[:2] == expected_parts[:2]
     if mode == "full":
         return received == expected
-    received_parts = _split(received)
-    return received_parts is not None and received_parts == _split(expected)
+    return received_parts == expected_parts

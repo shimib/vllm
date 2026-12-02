@@ -9,6 +9,7 @@ from argparse import Namespace
 import pytest
 from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from vllm.entrypoints.scale_out.render import fingerprint
 from vllm.entrypoints.scale_out.render.fingerprint import (
@@ -23,7 +24,9 @@ OWN = f"rf1:{DIGEST}:vllm-py/1.0;renderer=hf;tokenizer=tokenizers/0.22.0"
 OTHER_BUILD = f"rf1:{DIGEST}:vllm-rs/0.1.0;renderer=hf;tokenizer=fastokens/0.3.5"
 
 
-def _status(headers: dict[str, str], **flags) -> tuple[int, dict]:
+def _status(
+    headers: dict[str, str], own: str | None = OWN, **flags
+) -> tuple[int, dict]:
     app = FastAPI()
     app.state.args = Namespace(
         **{
@@ -33,7 +36,8 @@ def _status(headers: dict[str, str], **flags) -> tuple[int, dict]:
             **flags,
         }
     )
-    app.state.render_fingerprint = RenderFingerprint(OWN, "local", {})
+    if own is not None:
+        app.state.render_fingerprint = RenderFingerprint(own, "local", {})
 
     @app.post("/check")
     async def check(request: Request):
@@ -117,3 +121,21 @@ def test_server_without_a_fingerprint_starts_only_when_not_required(required, st
     else:
         with pytest.raises(ValueError, match="--require-render-fingerprint"):
             ensure_render_fingerprint(None, args)
+
+
+def test_a_fingerprint_sent_to_a_server_without_one_is_counted(
+    caplog_vllm, monkeypatch
+):
+    """The request is accepted, but an operator must be able to see that the
+    check the caller asked for did not run."""
+    monkeypatch.setattr(fingerprint, "_last_logged", {})
+    sample = ("vllm:render_fingerprint_checks_total", {"result": "unavailable"})
+    before = REGISTRY.get_sample_value(*sample) or 0
+
+    for _ in range(2):
+        assert _status({RENDER_FINGERPRINT_HEADER: OWN}, own=None)[0] == 200
+    assert _status({}, own=None)[0] == 200
+
+    assert REGISTRY.get_sample_value(*sample) == before + 2
+    logged = [r for r in caplog_vllm.records if "is not checked" in r.message]
+    assert len(logged) == 1

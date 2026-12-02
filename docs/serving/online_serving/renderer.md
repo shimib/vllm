@@ -493,7 +493,12 @@ their manifests.
 The route returns `501` when the server has no fingerprint:
 
 - `VLLM_USE_MODELSCOPE` is set.
-- The server has no tokenizer (`--skip-tokenizer-init`, `--tokens-only`).
 - A source cannot be fetched, or a flag value has no canonical encoding (an
   integer above 2^53 in `--default-chat-template-kwargs`, for example). The
   server logs a warning and starts without a fingerprint.
+
+A server without a tokenizer (`--skip-tokenizer-init`, `--tokens-only`) renders
+nothing. Its digest covers the same files and flags, and its tag is
+`renderer=none;tokenizer=none`. It has no fingerprint when the model type has a
+built-in fallback chat template, because only the tokenizer tells whether that
+template applies.

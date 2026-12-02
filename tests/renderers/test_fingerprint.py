@@ -168,3 +168,14 @@ _RS = "rf1:aa:vllm-rs/0.1.0;renderer=hf;tokenizer=fastokens/0.3.5"
 )
 def test_fingerprints_match_ignores_only_what_the_mode_allows(received, mode, expected):
     assert fingerprints_match(received, _PY, mode) is expected
+
+
+@pytest.mark.parametrize("mode", ["full", "inputs"])
+def test_a_server_that_renders_nothing_compares_only_the_digest(mode):
+    """A tokens-only worker has no renderer or tokenizer to compare, so a
+    caller's tag must not make it mismatch; a different digest still does."""
+    own = "rf1:aa:vllm-py/1.0;renderer=none;tokenizer=none"
+
+    assert fingerprints_match(_RS, own, mode)
+    assert not fingerprints_match(_RS.replace(":aa:", ":bb:"), own, mode)
+    assert not fingerprints_match(_RS.replace("rf1:", "rf2:"), own, mode)

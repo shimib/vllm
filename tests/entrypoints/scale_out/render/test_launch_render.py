@@ -561,23 +561,29 @@ def test_render_fingerprint_flags_match_the_shared_fixture(tmp_path):
     assert response.json()["manifest"]["flags"] == expected
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        pytest.param(
-            ["--default-chat-template-kwargs", json.dumps({"n": 2**53 + 1})],
-            id="flag value with no canonical encoding",
-        ),
-        pytest.param(["--skip-tokenizer-init"], id="no tokenizer"),
-    ],
-)
-def test_render_server_starts_without_a_fingerprint_it_cannot_compute(args):
+def test_render_server_starts_without_a_fingerprint_it_cannot_compute():
     """A fingerprint that cannot be computed must not stop the server: it
     starts and reports that it has none."""
+    args = ["--default-chat-template-kwargs", json.dumps({"n": 2**53 + 1})]
+
     with RemoteLaunchRenderServer(MODEL_NAME, args, max_wait_seconds=120) as srv:
         response = httpx.get(srv.url_for("inference/v1/render_fingerprint"))
 
     assert response.status_code == 501
+
+
+def test_server_without_a_tokenizer_reports_the_digest_of_one_with():
+    """A worker without a tokenizer is compared by digest, so it must hash the
+    same files and flags as the server that renders for it."""
+    fingerprints = []
+    for args in ([], ["--skip-tokenizer-init"]):
+        with RemoteLaunchRenderServer(MODEL_NAME, args, max_wait_seconds=120) as srv:
+            response = httpx.get(srv.url_for("inference/v1/render_fingerprint"))
+        fingerprints.append(response.json()["render_fingerprint"].split(":"))
+    rendering, tokenizerless = fingerprints
+
+    assert tokenizerless[:2] == rendering[:2]
+    assert tokenizerless[2].endswith(";renderer=none;tokenizer=none")
 
 
 def test_render_fingerprint_records_a_parser_from_structured_outputs_config():

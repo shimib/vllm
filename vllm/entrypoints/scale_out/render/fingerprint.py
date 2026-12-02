@@ -94,21 +94,33 @@ def _tokenizer_library(renderer: BaseRenderer) -> str:
 def _builtin_chat_template(
     model_config: ModelConfig, renderer: BaseRenderer
 ) -> str | None:
-    """Text of the built-in template the HF renderer uses, if it uses one."""
+    """Text of the built-in template the HF renderer uses, if it uses one.
+
+    Raises:
+        ValueError: If the server has no tokenizer and the model type has a
+            fallback template, which applies only when the tokenizer has none.
+
+    """
     from vllm.renderers.hf import HfRenderer, resolve_chat_template
 
     if not isinstance(renderer, HfRenderer):
         return None
 
-    tokenizer = renderer.get_tokenizer()
+    tokenizer = renderer.tokenizer
+    name = model_config.tokenizer if tokenizer is None else tokenizer.name_or_path
     model_type = model_config.hf_config.model_type
-    override = get_chat_template_override_path(model_type, tokenizer.name_or_path)
+    override = get_chat_template_override_path(model_type, name)
     if override is not None:
         return load_chat_template(override)
 
-    fallback = get_chat_template_fallback_path(model_type, tokenizer.name_or_path)
+    fallback = get_chat_template_fallback_path(model_type, name)
     if fallback is None:
         return None
+    if tokenizer is None:
+        raise ValueError(
+            f"model type {model_type!r} has a fallback chat template, and "
+            "without a tokenizer the server cannot tell whether it applies"
+        )
     text = load_chat_template(fallback)
     resolved = resolve_chat_template(tokenizer, None, None, model_config=model_config)
     return text if resolved == text else None
@@ -194,17 +206,16 @@ def compute_render_fingerprint(
         default_chat_template_kwargs: The server's default template kwargs.
 
     Returns:
-        The fingerprint, or None when it cannot be computed: the server has
-        no tokenizer, the sources are not on the Hugging Face Hub or a local
-        path, a source cannot be fetched, or a flag value has no canonical
-        encoding. The server then runs without one.
+        The fingerprint, or None when it cannot be computed: the sources are
+        not on the Hugging Face Hub or a local path, a source cannot be
+        fetched, or a flag value has no canonical encoding. The server then
+        runs without one. A server without a tokenizer renders nothing: its
+        digest covers the same files and flags, and its tag is
+        `renderer=none;tokenizer=none`.
 
     """
     if envs.VLLM_USE_MODELSCOPE:
         logger.info("render_fingerprint is not computed with VLLM_USE_MODELSCOPE.")
-        return None
-    if renderer.tokenizer is None:
-        logger.info("render_fingerprint is not computed without a tokenizer.")
         return None
 
     try:
@@ -247,10 +258,11 @@ def _compute(
             model_config, args, renderer, chat_template, default_chat_template_kwargs
         ),
     )
+    renders = renderer.tokenizer is not None
     tag = renderer_tag(
         version=VLLM_VERSION,
-        renderer=_renderer_name(model_config, renderer),
-        tokenizer=_tokenizer_library(renderer),
+        renderer=_renderer_name(model_config, renderer) if renders else "none",
+        tokenizer=_tokenizer_library(renderer) if renders else "none",
     )
     hub = "hub" in (tokenizer_presence, config_presence, model_presence)
     return RenderFingerprint(
@@ -300,12 +312,18 @@ _LOG_INTERVAL_S = 60.0
 _last_logged: dict[str, float] = {}
 
 
-def _log_accepted(reason: str, received: str, expected: str) -> None:
+def _log_due(reason: str) -> bool:
     # Each caller can send a different value, so limit by time, not by value.
     now = time.monotonic()
     if now - _last_logged.get(reason, -math.inf) < _LOG_INTERVAL_S:
-        return
+        return False
     _last_logged[reason] = now
+    return True
+
+
+def _log_accepted(reason: str, received: str, expected: str) -> None:
+    if not _log_due(reason):
+        return
     logger.warning(
         "Render fingerprint %s accepted: received %s, expected %s. "
         "Not logged again for %d s.",
@@ -344,6 +362,16 @@ def check_render_fingerprint(raw_request: Request) -> JSONResponse | None:
     state = raw_request.app.state
     own: RenderFingerprint | None = getattr(state, "render_fingerprint", None)
     if own is None:
+        if RENDER_FINGERPRINT_HEADER in raw_request.headers:
+            _checks_counter().labels("unavailable").inc()
+            if _log_due("unavailable"):
+                logger.warning(
+                    "A request carries %s, but this server has no render "
+                    "fingerprint to compare it with, so it is not checked. "
+                    "Not logged again for %d s.",
+                    RENDER_FINGERPRINT_HEADER,
+                    _LOG_INTERVAL_S,
+                )
         return None
 
     args = state.args
