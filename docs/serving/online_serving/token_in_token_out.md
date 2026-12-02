@@ -67,18 +67,18 @@ IDs. A text prompt is rendered by the worker itself and is not checked.
 
 | Flag | Default | Effect |
 | ---- | ------- | ------ |
-| `--fingerprint-compare` | `full` | `full` compares the whole string, so only the same renderer build matches. `inputs` compares the manifest digest and the renderer name, which lets a `vllm-rs` renderer match a Python worker. |
-| `--on-fingerprint-mismatch` | `reject` | `reject` returns `409` with the `received` and `expected` strings. `warn` accepts the request and counts it. |
-| `--require-render-fingerprint` | off | Returns `400` for a request without the header. By default such a request is not checked. |
+| `--render-fingerprint-compare` | `inputs` | `inputs` compares the manifest digest and the renderer name, so a renderer of another version, or a `vllm-rs` renderer, matches a Python worker. `full` compares the whole string: only the same build matches, so every rolling upgrade is a mismatch. |
+| `--on-render-fingerprint-mismatch` | `reject` | `reject` returns `409` with the `received` and `expected` strings. `warn` accepts the request and counts it. |
+| `--require-render-fingerprint` | off | Returns `400` for a request without the header. By default such a request is not checked. With this flag the server computes its fingerprint without `--enable-scale-out`, and does not start if it has none. |
 
 A header value that is not shaped as `rf<n>:<sha256 hex>:<renderer tag>`, or
 is longer than 256 characters, returns `400` under every flag setting. The
 worker logs the `received` and `expected` strings of a request it accepts under
 `warn` or `inputs`, at most once a minute for each of the two.
 
-With the defaults, a rolling upgrade of either side is a mismatch, because
-the fingerprint carries the vLLM version. Use `--on-fingerprint-mismatch=warn`
-for the rollout window, or route by fingerprint. The
+A change to a file or flag in the manifest is a mismatch until both sides have
+it. Use `--on-render-fingerprint-mismatch=warn` for that rollout window, or
+route by fingerprint. The
 `vllm:render_fingerprint_checks_total` counter reports `match`, `mismatch`,
 `absent` and `invalid` requests.
 

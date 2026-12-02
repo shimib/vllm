@@ -152,9 +152,10 @@ async def init_app_state(
 
         init_scale_out_state(state, args, engine_client, request_logger)
 
-        if args.enable_scale_out:
+        if args.enable_scale_out or args.require_render_fingerprint:
             from vllm.entrypoints.scale_out.render.fingerprint import (
                 compute_render_fingerprint,
+                ensure_render_fingerprint,
                 export_render_fingerprint_info,
             )
 
@@ -165,6 +166,7 @@ async def init_app_state(
                 chat_template=resolved_chat_template,
                 default_chat_template_kwargs=default_chat_template_kwargs,
             )
+            ensure_render_fingerprint(state.render_fingerprint, args)
             export_render_fingerprint_info(state.render_fingerprint)
 
     if "transcription" in supported_tasks or "realtime" in supported_tasks:

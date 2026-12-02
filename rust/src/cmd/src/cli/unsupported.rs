@@ -336,11 +336,11 @@ pub struct ServerUnsupportedArgs {
     /// How the `X-Render-Fingerprint` header of a `/inference/v1/generate`
     /// request is compared with the server's render fingerprint.
     #[arg(long)]
-    pub fingerprint_compare: Option<Unsupported>,
+    pub render_fingerprint_compare: Option<Unsupported>,
 
     /// What to do when the caller's render fingerprint does not match.
     #[arg(long)]
-    pub on_fingerprint_mismatch: Option<Unsupported>,
+    pub on_render_fingerprint_mismatch: Option<Unsupported>,
 
     /// Reject `/inference/v1/generate` requests without an
     /// `X-Render-Fingerprint` header.

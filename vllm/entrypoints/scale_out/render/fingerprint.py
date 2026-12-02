@@ -316,6 +316,24 @@ def _log_accepted(reason: str, received: str, expected: str) -> None:
     )
 
 
+def ensure_render_fingerprint(
+    fingerprint: RenderFingerprint | None, args: Namespace
+) -> None:
+    """Fail startup when the header is required and there is no value to compare.
+
+    Raises:
+        ValueError: If `--require-render-fingerprint` is set and this server
+            has no render fingerprint.
+
+    """
+    if args.require_render_fingerprint and fingerprint is None:
+        raise ValueError(
+            "--require-render-fingerprint is set, but this server has no render "
+            "fingerprint to compare with; see the warning above, or GET "
+            "/inference/v1/render_fingerprint."
+        )
+
+
 def check_render_fingerprint(raw_request: Request) -> JSONResponse | None:
     """Compare the caller's `X-Render-Fingerprint` with this server's.
 
@@ -356,14 +374,14 @@ def check_render_fingerprint(raw_request: Request) -> JSONResponse | None:
             expected=expected,
         )
 
-    if fingerprints_match(received, expected, args.fingerprint_compare):
+    if fingerprints_match(received, expected, args.render_fingerprint_compare):
         _checks_counter().labels("match").inc()
         if received != expected:
             _log_accepted("of another build", received, expected)
         return None
 
     _checks_counter().labels("mismatch").inc()
-    if args.on_fingerprint_mismatch == "warn":
+    if args.on_render_fingerprint_mismatch == "warn":
         _log_accepted("mismatch", received, expected)
         return None
     return _error(
